@@ -4333,8 +4333,12 @@ function renderQj(reset){
   const f=parseInt($('qjFrom').value||FIRST,10), t=parseInt($('qjTo').value||LAST,10);
   const y=parseInt($('qjYearSel').value,10);
   const ALLREC=qjBuildRecords(D);
-  let period=ALLREC.filter(r=>r.issue>=f&&r.issue<=t&&(y===0||Math.floor(r.issue/1000)===y));
-  if(QJ_SHAPE_SEL.size && QJ_SHAPE_SEL.size<3) period=period.filter(r=>QJ_SHAPE_SEL.has(r.shape));
+  // ★ 形态分层（2026-12-05）：形态不是「三种全选」时，遗漏序列只在该形态的期数上累加（层内口径）。
+  //   旧写法只过滤了显示行，遗漏仍按全史算，导致组三视图里混入组六期的空档，数字与分层遗漏榜对不上。
+  const shapeOn = (QJ_SHAPE_SEL.size>0 && QJ_SHAPE_SEL.size<3);
+  const REC = shapeOn ? ALLREC.filter(r=>QJ_SHAPE_SEL.has(r.shape)) : ALLREC;
+  const shapeTxt = shapeOn ? [...QJ_SHAPE_SEL].join('+') : '全形态';
+  let period=REC.filter(r=>r.issue>=f&&r.issue<=t&&(y===0||Math.floor(r.issue/1000)===y));
   if(period.length===0){ warnEl.textContent='该筛选条件下无数据，请扩大期号/年份范围或恢复形态选择。'; gridEl.innerHTML=''; return; }
   // 「显示最近N期」仅为默认初始窗口：一旦按年份筛选或修改期号范围，则显示该范围内全部期数
   const defF=D[Math.max(0,D.length-100)][0], defT=D[D.length-1][0];
@@ -4355,7 +4359,7 @@ function renderQj(reset){
   const maxGapAll=Array(N).fill(0);
   {
     const g=Array(N).fill(0);
-    ALLREC.forEach(r=>{
+    REC.forEach(r=>{
       const idx=qjIndexOf(r.num,k)-1;
       for(let v=0;v<N;v++){
         if(v===idx){ allGapsQ[v].push(g[v]); g[v]=0; } else { g[v]++; }
@@ -4388,15 +4392,15 @@ function renderQj(reset){
   const maxGap=maxGapAll;   // 历史最大遗漏改用全史口径（真实值，恒 ≥ 当前遗漏）
   // ===== M差值：口径与「偏移走势图 / 两码走势」一致（聚合基于全史，年度指标）=====
   const qjAggYear={}; const qjYearMonths={};
-  ALLREC.forEach(r=>{
+  ALLREC.forEach(r=>{ const yy=Math.floor(r.issue/1000);
+    (qjYearMonths[yy]||(qjYearMonths[yy]=new Set())).add(issueMonthOf(r.date).month); });
+  REC.forEach(r=>{
     const yy=Math.floor(r.issue/1000), idx=qjIndexOf(r.num,k)-1;
     const a=qjAggYear[yy]||(qjAggYear[yy]=Array(N).fill(0)); a[idx]++;
-    const im=issueMonthOf(r.date);
-    (qjYearMonths[yy]||(qjYearMonths[yy]=new Set())).add(im.month);
   });
   const qjIsFull=yy=>{ const ms=qjYearMonths[yy]; return ms && ms.has(1) && ms.has(12); };
   function qjYearMDiff(Y){
-    let mx=0,rec=null; D.forEach(d=>{ if(Math.floor(d[0]/1000)===Y && d[0]>mx){mx=d[0];rec=d;} });
+    let mx=0,rec=null; REC.forEach(d=>{ if(Math.floor(d[0]/1000)===Y && d[0]>mx){mx=d[0];rec=d;} });
     const M=rec? issueMonthOf(rec[4]).month : 12;
     const yearList=Object.keys(qjAggYear).map(Number).filter(yy=> yy!==Y && qjIsFull(yy));
     const curYear=qjAggYear[Y]||Array(N).fill(0);
@@ -4458,11 +4462,12 @@ function renderQj(reset){
   ranges.forEach(([s,e],i)=>{ html+='<span class="qjseg"><b class="qjno">'+(i+1)+'区</b> '+String(s).padStart(3,'0')+'-'+String(e).padStart(3,'0')+'</span>'; });
   html+='</div>';
   gridEl.innerHTML=html;
-  const grpTxt=(QJ_SHAPE_SEL.size===0||QJ_SHAPE_SEL.size===3)?'全形态':[...QJ_SHAPE_SEL].join('+');
+  const grpTxt=shapeTxt;
   const ttl=$('qjTitle'); if(ttl) ttl.textContent='区间走势图（区间'+k+'，'+N+' 区）';
   metaEl.textContent='区间走势图（区间'+k+'，'+N+' 区）｜ 明细与频次统计范围：'+shown[0].issue+' ～ '+shown[shown.length-1].issue
     +'（'+shown.length+' 期；出现次数·最大连初·平均遗漏 按此范围，随筛选同步变化）'
-    +'｜ 当前遗漏·最大遗漏 按全史（截至最新一期真实值，与末行格子一致）｜ 形态：'+grpTxt
+    +'｜ 当前遗漏·最大遗漏 按'+(shapeOn?'该形态全史':'全史')+'（截至最新一期真实值，与末行格子一致）｜ 形态：'+grpTxt
+    +(shapeOn?('（分母＝'+REC.length+' 期，遗漏按'+grpTxt+'期内计数）'):'')
     +(shown.length<period.length?(' ｜ 筛选命中 '+period.length+' 期，仅显示最近 '+shown.length+' 期'):'');
   qjDrawLines();
 }
